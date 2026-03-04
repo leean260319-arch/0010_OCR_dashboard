@@ -1,0 +1,10 @@
+[33mConnectivity check to the model hoster has been skipped because `PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK` is enabled.[0m
+PaddleOCR ÃÊ±âÈ­ Áß...
+Á¤º¸: Á¦°øµÈ ÆÐÅÏ¿¡ ÇØ´çµÇ´Â ÆÄÀÏÀ» Ã£Áö ¸øÇß½À´Ï´Ù.
+[32mCreating model: ('PP-OCRv5_server_det', None)[0m
+[32mModel files already exist. Using cached files. To redownload, please delete the directory manually: `C:\Users\atoz\.paddlex\official_models\PP-OCRv5_server_det`.[0m
+[32mCreating model: ('korean_PP-OCRv5_mobile_rec', None)[0m
+[32mModel files already exist. Using cached files. To redownload, please delete the directory manually: `C:\Users\atoz\.paddlex\official_models\korean_PP-OCRv5_mobile_rec`.[0m
+ÃÊ±âÈ­ ¿Ï·á
+ÀÌ¹ÌÁö °æ·Î: C:\Users\atoz\Desktop\lab\ocr_test\a2z_ocr\data\04_normal\population_2025_2045_p017_normal.png
+predict È£Ãâ Áß...

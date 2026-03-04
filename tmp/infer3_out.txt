@@ -1,0 +1,10 @@
+정보: 제공된 패턴에 해당되는 파일을 찾지 못했습니다.
+시작
+create_predictor...
+predictor 생성 완료
+이미지 shape: (3071, 2246, 3)
+입력 shape: (1, 3, 960, 608)
+predictor.run()...
+predictor.run() 완료!
+output_names: ['fetch_name_0']
+output shape: (1, 1, 960, 608)

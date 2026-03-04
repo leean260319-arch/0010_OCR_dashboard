@@ -1,0 +1,34 @@
+[33mConnectivity check to the model hoster has been skipped because `PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK` is enabled.[0m
+OCR ÃÊ±âÈ­ Áß...
+Á¤º¸: Á¦°øµÈ ÆÐÅÏ¿¡ ÇØ´çµÇ´Â ÆÄÀÏÀ» Ã£Áö ¸øÇß½À´Ï´Ù.
+[32mCreating model: ('PP-OCRv5_server_det', None)[0m
+[32mModel files already exist. Using cached files. To redownload, please delete the directory manually: `C:\Users\atoz\.paddlex\official_models\PP-OCRv5_server_det`.[0m
+[32mCreating model: ('korean_PP-OCRv5_mobile_rec', None)[0m
+[32mModel files already exist. Using cached files. To redownload, please delete the directory manually: `C:\Users\atoz\.paddlex\official_models\korean_PP-OCRv5_mobile_rec`.[0m
+ÃÊ±âÈ­ ¿Ï·á
+predict ½ÃÀÛ: C:\Users\atoz\Desktop\lab\ocr_test\a2z_ocr\data\04_normal\population_2025_2045_p017_normal.png
+[DBG] input shape=(1, 3, 960, 704) dtype=float32
+[DBG] predictor.run() È£Ãâ
+[DBG] predictor.run() ¿Ï·á
+[DBG] input shape=(6, 3, 48, 320) dtype=float32
+[DBG] predictor.run() È£Ãâ
+[DBG] predictor.run() ¿Ï·á
+[DBG] input shape=(6, 3, 48, 320) dtype=float32
+[DBG] predictor.run() È£Ãâ
+[DBG] predictor.run() ¿Ï·á
+[DBG] input shape=(6, 3, 48, 320) dtype=float32
+[DBG] predictor.run() È£Ãâ
+[DBG] predictor.run() ¿Ï·á
+[DBG] input shape=(6, 3, 48, 320) dtype=float32
+[DBG] predictor.run() È£Ãâ
+[DBG] predictor.run() ¿Ï·á
+[DBG] input shape=(6, 3, 48, 357) dtype=float32
+[DBG] predictor.run() È£Ãâ
+[DBG] predictor.run() ¿Ï·á
+[DBG] input shape=(6, 3, 48, 762) dtype=float32
+[DBG] predictor.run() È£Ãâ
+[DBG] predictor.run() ¿Ï·á
+[DBG] input shape=(2, 3, 48, 1893) dtype=float32
+[DBG] predictor.run() È£Ãâ
+[DBG] predictor.run() ¿Ï·á
+predict ¿Ï·á, len=1

@@ -1,0 +1,12 @@
+[33mConnectivity check to the model hoster has been skipped because `PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK` is enabled.[0m
+Á¤º¸: Á¦°øµÈ ÆÐÅÏ¿¡ ÇØ´çµÇ´Â ÆÄÀÏÀ» Ã£Áö ¸øÇß½À´Ï´Ù.
+[32mCreating model: ('PP-OCRv5_server_det', None)[0m
+[32mModel files already exist. Using cached files. To redownload, please delete the directory manually: `C:\Users\atoz\.paddlex\official_models\PP-OCRv5_server_det`.[0m
+[32mCreating model: ('korean_PP-OCRv5_mobile_rec', None)[0m
+[32mModel files already exist. Using cached files. To redownload, please delete the directory manually: `C:\Users\atoz\.paddlex\official_models\korean_PP-OCRv5_mobile_rec`.[0m
+type(r): <class 'paddlex.inference.pipelines.ocr.result.OCRResult'>
+dir(r): ['clear', 'copy', 'fromkeys', 'get', 'img', 'items', 'json', 'keys', 'pop', 'popitem', 'print', 'save_all', 'save_to_img', 'save_to_json', 'setdefault', 'str', 'update', 'values']
+r.json type: <class 'dict'>
+r.json keys: ['res']
+r.json['res'] keys: ['input_path', 'page_index', 'model_settings', 'dt_polys', 'text_det_params', 'text_type', 'textline_orientation_angles', 'text_rec_score_thresh', 'return_word_box', 'rec_texts', 'rec_scores', 'rec_polys', 'rec_boxes']
+  dt_polys: len=38, sample=[[[1027, 290], [1233, 299], [1228, 408], [1023, 399]], [[983, 544], [1257, 544], [1257, 611], [983, 

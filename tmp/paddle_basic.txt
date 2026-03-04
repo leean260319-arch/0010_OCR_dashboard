@@ -1,0 +1,5 @@
+정보: 제공된 패턴에 해당되는 파일을 찾지 못했습니다.
+C:\Users\atoz\Desktop\lab\ocr_test\a2z_ocr\.venv_paddle\Lib\site-packages\paddle\utils\cpp_extension\extension_utils.py:712: UserWarning: No ccache found. Please be aware that recompiling all source files may be required. You can download and install ccache from: https://github.com/ccache/ccache/blob/master/doc/INSTALL.md
+  warnings.warn(warning_message)
+paddle version: 3.3.0
+tensor created: paddle.Size([1, 3, 64, 64])

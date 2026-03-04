@@ -1,9 +1,21 @@
-# d0002_plan.md - EasyOCR 제품 라벨 인식 구현 계획
+# d0002_plan.md - OCR 라이브러리 성능 비교 테스트 구현 계획
 
 ## 문서 이력 관리
 
 | 버전 | 날짜 | 변경 내용 | 작성자 |
 |------|------|----------|--------|
+| v3.1 | 2026-03-03 | S11 추가: calc_cer_line_aligned 파이프라인 적용 (T39/T40), td3011 단위개발문서 신설 | Claude |
+| v3.0 | 2026-03-03 | S10 추가: 한국은행 PDF 2종(경제전망보고서 2025-02, 금융안정보고서 2024-12) 크롤링+OCR 파이프라인 스크립트 작성 | Claude |
+| v2.9 | 2026-02-25 | S09 완료: PaddleOCR 실행(144 JSON), 4종 검증/리포트/차트 재생성 | Claude |
+| v2.8 | 2026-02-24 | S08 완료: tax_policy_2025.pdf 전체 파이프라인(페이지선정→이미지세트→OCR 3종) 실행, td4001 v03 업데이트(5.4 PDF유형별비교 신설) | Claude |
+| v2.7 | 2026-02-24 | S07 완료: Tesseract OCR 실행(72 JSON), result_validation_tesseract 생성, 3종 comparative_validation/comparison_report/차트 재생성, td4001 최종 보고서 생성 | Claude |
+| v2.6 | 2026-02-24 | S06 완료: 이미지 세트 생성(88개), easyocr+doctr OCR 전체 실행(72×2 JSON), 검증+리포트 전 종목 생성 | Claude |
+| v2.5 | 2026-02-24 | S05 완료: td3009_page_selector.py 구현 + 8페이지 선정/추출 완료 (TC-T37 10/10 PASS), src/doc 전체 td-넘버링 적용 | Claude |
+| v2.4 | 2026-02-23 | S04 완료: input_validator, accuracy_evaluator, report_generator 구현 (T22~T35, 39/39 PASS) | Claude |
+| v2.3 | 2026-02-23 | S03 완료: multi_ocr_runner.py 구현 (T13~T18 완료, 11/11 PASS) | Claude |
+| v2.2 | 2026-02-23 | F01-00 초기 테스트 PDF 수동 선정 완료 반영, T00a/T00b 추가 (다운로드 완료) | Claude |
+| v2.1 | 2026-02-23 | T02 PDF 선정 기준 추가 (전체 글자 수 15,000자 이상) | Claude |
+| v2.0 | 2026-02-23 | PRD v1.6 기준 전면 재작성 (다중 라이브러리, PDF 파이프라인, 검증 프로세스 반영) | Claude |
 | v1.0 | 2026-01-28 | 최초 작성 | Claude |
 
 ---
@@ -12,715 +24,591 @@
 
 ### 1.1 프로젝트 요약
 
-본 프로젝트는 EasyOCR 라이브러리를 활용하여 제품 라벨 이미지에서 텍스트를 자동으로 인식하고 구조화된 데이터로 변환하는 시스템을 구축하는 것을 목표로 합니다.
+본 프로젝트는 한글 PDF 문서를 크롤링으로 수집하고 페이지별로 분할하여 이미지를 추출한 뒤, 정상 / 오염(노이즈 5단계) / 오염+변형(5단계) 세 가지 이미지 조건에서 PaddleOCR, EasyOCR, Tesseract OCR, DocTR 4종 OCR 라이브러리의 성능을 비교 측정하는 실험 프로젝트이다.
+
+ground truth는 PDF 텍스트 레이어에서 직접 추출하여 수동 라벨링을 최소화하며, CER/WER 기반 정량 평가와 3단계 검증 프로세스(입력 검증 / 결과 검증 / 비교 검증)를 통해 결과의 신뢰성을 보장한다.
 
 ### 1.2 핵심 목표
 
-1. 제품 라벨 이미지에서 텍스트 자동 인식 (한국어/영어)
-2. EasyOCR의 성능 및 정확도 검증
-3. 이미지 전처리를 통한 인식률 향상
-4. 구조화된 결과 출력 및 저장 (JSON)
-5. 배치 처리 기능으로 다중 이미지 일괄 처리
+1. 한글 PDF 문서 수집 및 페이지별 이미지/텍스트 자동 추출 파이프라인 구축
+2. 정상 / 오염(5단계) / 오염+변형(5단계) 이미지 조건 세트 자동 생성
+3. 4종 OCR 라이브러리 동일 조건 비교 실험 환경 구성
+4. 모델 버전 단계별(v1.0 / v2.0 / v3.0) 성능 변화 측정
+5. CER / WER 기반 정량 평가 자동화
+6. 3레이어 검증 프로세스를 통한 실험 결과 신뢰성 확보
+7. 라이브러리별 처리 속도 / 메모리 / 정확도 종합 비교 리포트 생성
 
-### 1.3 프로젝트 범위
+### 1.3 기술 스택 요약
 
-- 정적 이미지 파일 (JPG, PNG) 처리
-- CRAFT 기반 텍스트 감지 + CRNN 기반 인식
-- OpenCV 기반 이미지 전처리
-- 신뢰도 기반 결과 필터링 및 시각화
-- 배치 처리 및 성능 최적화
+| 분류 | 라이브러리/도구 | 버전 | 용도 |
+|------|--------------|------|------|
+| 언어 | Python | 3.13+ | 메인 개발 언어 |
+| 패키지 관리 | uv | latest | 의존성 관리 |
+| PDF 처리 | pymupdf (fitz) | latest | 페이지 분할, 이미지 변환, 텍스트 추출 |
+| OCR 라이브러리 1 | paddlepaddle + paddleocr | latest | PaddleOCR (한글 지원) |
+| OCR 라이브러리 2 | easyocr | 1.7+ | EasyOCR CRAFT+CRNN (한글 지원) |
+| OCR 라이브러리 3 | pytesseract | latest | Tesseract OCR 래퍼 (한글 지원) |
+| OCR 라이브러리 4 | python-doctr | 0.8+ | DocTR 문서 특화 (영어 위주) |
+| 이미지 처리 | opencv-python | 4.8+ | 전처리, 노이즈/왜곡 생성 |
+| 이미지 처리 | pillow | 10.0+ | 이미지 로드/저장 |
+| 배열 연산 | numpy | 1.24+ | 픽셀 연산 |
+| 딥러닝 백엔드 | torch | 2.0+ | EasyOCR 백엔드 (CPU 모드) |
+| 정확도 평가 | python-Levenshtein | latest | CER 계산 |
+| 정확도 평가 | jiwer | latest | WER 계산 |
+| 통계 검증 | scipy | latest | t-test, Wilcoxon signed-rank |
+| 데이터 처리 | pandas | 2.0+ | 리포트 집계 |
+| 시각화 | matplotlib | 3.7+ | 성능 비교 차트 |
+| 테스트 | pytest | 7.0+ | 단위 테스트 |
 
-### 1.4 기술 스택
+### 1.4 실험 환경
 
-| 구분 | 기술 | 용도 |
-|------|------|------|
-| 언어 | Python 3.13+ | 메인 개발 언어 |
-| OCR | EasyOCR 1.7+ | 텍스트 인식 |
-| 전처리 | OpenCV 4.8+ | 이미지 전처리 |
-| 이미지 처리 | Pillow 10.0+ | 이미지 로드/저장 |
-| 백엔드 | PyTorch 2.0+ | EasyOCR 백엔드 |
-| 패키지 관리 | uv | 의존성 관리 |
-
----
-
-## 2. WBS (Work Breakdown Structure)
-
-### Epic 1: 환경 설정 및 프로젝트 구조
-
-프로젝트 개발 환경 구축 및 기본 구조 설정
-
-#### Feature 1.1: 개발 환경 설정
-
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E001-F001-T001 | Python 3.13 환경 구성 | .python-version 파일 생성 및 Python 버전 검증 | Pending | High |
-| E001-F001-T002 | uv 패키지 관리자 설정 | pyproject.toml 작성 및 의존성 정의 | Pending | High |
-| E001-F001-T003 | 핵심 라이브러리 설치 | easyocr, opencv-python, pillow, numpy, torch 설치 | Pending | High |
-| E001-F001-T004 | 선택적 라이브러리 설치 | pandas, matplotlib, pytest 설치 | Pending | Medium |
-
-#### Feature 1.2: 폴더 구조 생성
-
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E001-F002-T001 | 소스 디렉토리 생성 | src/ 폴더 생성 및 __init__.py 추가 | Pending | High |
-| E001-F002-T002 | 데이터 디렉토리 생성 | data/01_sample/, data/output/ 폴더 생성 | Pending | High |
-| E001-F002-T003 | 테스트 디렉토리 생성 | tests/ 폴더 생성 및 구조 설정 | Pending | Medium |
-| E001-F002-T004 | 문서 디렉토리 확인 | doc/ 폴더 내 필수 문서 존재 확인 | Pending | Medium |
-| E001-F002-T005 | 임시 디렉토리 생성 | tmp/debug/ 폴더 생성 | Pending | Low |
+| 항목 | 사양 |
+|------|------|
+| 장치 이름 | DESKTOP-77BDGG0 |
+| 프로세서 | AMD Ryzen 5 5600G with Radeon Graphics (3.90 GHz) |
+| RAM | 16.0 GB (15.3 GB 사용 가능) |
+| 시스템 종류 | 64비트 운영 체제, x64 기반 프로세서 |
+| GPU | Radeon Graphics 내장 (CUDA 미지원) |
+| OS | Windows 11 |
+| 실행 모드 | CPU 모드 고정 (EasyOCR gpu=False, PaddleOCR use_gpu=False) |
+| 실행 명령 | uv run python |
 
 ---
 
-### Epic 2: 이미지 전처리 모듈
+## 2. WBS (Epic / Feature / Task)
 
-OCR 성능 향상을 위한 이미지 전처리 기능 구현
+### E01. 데이터 수집 및 준비
 
-#### Feature 2.1: 기본 이미지 처리
+**목표**: 한글 PDF 수집 후 페이지별 이미지와 ground truth 텍스트 추출
 
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E002-F001-T001 | 이미지 로드 함수 구현 | Pillow/OpenCV를 이용한 이미지 읽기 | Pending | High |
-| E002-F001-T002 | 파일 형식 검증 | JPG, PNG 형식 확인 및 예외 처리 | Pending | High |
-| E002-F001-T003 | 이미지 크기 확인 | 최소/최대 해상도 검증 (640x480 ~ 10MB) | Pending | Medium |
-| E002-F001-T004 | 이미지 메타데이터 추출 | 파일명, 크기, 해상도 정보 추출 | Pending | Low |
+#### F01-00: 초기 테스트 PDF 수동 선정 (완료)
 
-#### Feature 2.2: 전처리 기법 구현
+> **목적**: 실험 파이프라인 검증을 위한 초기 테스트 데이터셋을 수동으로 선정하여 즉시 개발 착수. 추후 F01-01 크롤링으로 데이터셋 확장.
 
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E002-F002-T001 | 그레이스케일 변환 | 컬러 이미지를 흑백으로 변환 | Pending | High |
-| E002-F002-T002 | 노이즈 제거 | Gaussian Blur를 이용한 잡음 제거 | Pending | High |
-| E002-F002-T003 | 이진화 처리 | Adaptive Threshold를 이용한 이진화 | Pending | High |
-| E002-F002-T004 | 대비 강화 | CLAHE를 이용한 저조도 이미지 개선 | Pending | Medium |
-| E002-F002-T005 | 리사이징 | 장변 기준 1280px로 크기 조정 | Pending | Medium |
-| E002-F002-T006 | 전처리 파이프라인 통합 | 모든 전처리 기법을 하나의 파이프라인으로 통합 | Pending | High |
+| Task | 설명 | 상태 | 산출물 |
+|------|------|------|--------|
+| T00a | 텍스트 위주 PDF 수동 선정 및 다운로드 (NABO - 사회적 포용성 제고를 위한 조세정책 개선과제) | **완료** | data/02_pdf_source/tax_policy_2025.pdf |
+| T00b | 차트/이미지 혼합 PDF 수동 선정 및 다운로드 (NABO - NABO 인구전망 2025~2045) | **완료** | data/02_pdf_source/population_2025_2045.pdf |
 
-#### Feature 2.3: 전처리 유틸리티
+**선정 PDF 상세**:
 
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E002-F003-T001 | 전처리 옵션 클래스 | 전처리 파라미터 관리 클래스 구현 | Pending | Medium |
-| E002-F003-T002 | 전후 비교 시각화 | 전처리 전후 이미지 비교 함수 | Pending | Low |
-| E002-F003-T003 | 전처리 결과 저장 | 디버그용 전처리 이미지 저장 | Pending | Low |
+| 구분 | 파일명 | 크기 | PDF 버전 | 특징 | 출처 |
+|------|--------|------|---------|------|------|
+| PDF-A (텍스트 위주) | tax_policy_2025.pdf | 10.4 MB | PDF-1.4 | 정책분석 보고서, 텍스트 90%+, 차트 최소 | 국회예산정책처 |
+| PDF-B (차트 혼합) | population_2025_2045.pdf | 9.2 MB | PDF-1.6 | 인구전망 보고서, 통계차트/그래프/시각화 다수 | 국회예산정책처 |
+
+**PDF 유형별 테스트 목적**:
+- PDF-A: 텍스트 위주 환경에서 4종 라이브러리 기준선 성능 측정
+- PDF-B: 이미지/차트 영역이 포함된 실제 문서에서의 OCR 성능 측정 (텍스트 블록만 추출 정확도 평가)
 
 ---
 
-### Epic 3: OCR 엔진 (EasyOCR)
+#### F01-01: 한글 PDF 크롤링 수집 (추후 확장)
 
-EasyOCR을 이용한 텍스트 감지 및 인식 기능 구현
+| Task | 설명 | 산출물 |
+|------|------|--------|
+| T01 | 크롤링 스크립트 작성 (requests, BeautifulSoup 기반, 한글 PDF URL 수집) | src/crawler.py |
+| T02 | PDF 파일 유효성 검사 (텍스트 레이어 존재 여부, 스캔 PDF 제외, **전체 글자 수 15,000자 이상** 조건 충족 여부 확인) 및 data/02_pdf_source/ 저장 | 유효 PDF 파일 |
 
-#### Feature 3.1: EasyOCR 초기화
+#### F01-02: PDF 페이지 분할 및 이미지/텍스트 추출
 
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E003-F001-T001 | Reader 객체 생성 | EasyOCR Reader 초기화 (언어: ko, en) | Pending | High |
-| E003-F001-T002 | GPU 감지 및 설정 | CUDA 사용 가능 여부 확인 및 GPU 설정 | Pending | Medium |
-| E003-F001-T003 | 모델 다운로드 관리 | 최초 실행 시 모델 자동 다운로드 처리 | Pending | High |
-| E003-F001-T004 | Reader 객체 캐싱 | 반복 실행 시 Reader 재사용으로 성능 향상 | Pending | Medium |
-
-#### Feature 3.2: 텍스트 감지 및 인식
-
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E003-F002-T001 | readtext() 메서드 실행 | EasyOCR의 readtext() 호출 | Pending | High |
-| E003-F002-T002 | CRAFT 텍스트 감지 | 이미지에서 텍스트 영역 감지 | Pending | High |
-| E003-F002-T003 | CRNN 텍스트 인식 | 감지된 영역의 문자열 인식 | Pending | High |
-| E003-F002-T004 | 바운딩박스 추출 | 텍스트 영역 좌표 추출 | Pending | High |
-| E003-F002-T005 | 신뢰도 추출 | 각 텍스트의 신뢰도 점수 추출 | Pending | High |
-
-#### Feature 3.3: 언어별 처리
-
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E003-F003-T001 | 한국어 인식 설정 | 한국어 텍스트 인식 최적화 | Pending | High |
-| E003-F003-T002 | 영어 인식 설정 | 영어 텍스트 인식 최적화 | Pending | High |
-| E003-F003-T003 | 혼합 언어 처리 | 한국어/영어 혼재 텍스트 처리 | Pending | Medium |
-| E003-F003-T004 | 언어별 결과 분류 | 인식 결과를 언어별로 분류 (선택 기능) | Pending | Low |
+| Task | 설명 | 산출물 |
+|------|------|--------|
+| T03 | PyMuPDF(fitz) 기반 페이지 분할 모듈 작성 (split_pdf_to_images, extract_text_per_page 함수) | src/pdf_splitter.py |
+| T04 | 페이지별 이미지 저장 (300 DPI, PNG, 파일명: {문서명}_p{N:03d}.png) | data/03_pdf_pages/ |
+| T05 | 페이지별 ground truth 텍스트 추출 (PDF 텍스트 레이어 직접 추출, .txt 저장) | data/02_pdf_source/text/ |
 
 ---
 
-### Epic 4: 결과 후처리 및 저장
+### E02. 이미지 조건 세트 생성
 
-OCR 결과 정제, 구조화 및 파일 저장 기능 구현
+**목표**: 정상 / 오염 5단계 / 오염+변형 5단계 이미지 파일 세트 생성 및 전처리 저장
 
-#### Feature 4.1: 결과 정제
+#### F02-01: 정상 이미지 세트 구성
 
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E004-F001-T001 | 신뢰도 필터링 | 신뢰도 0.3 미만 결과 제거 | Pending | High |
-| E004-F001-T002 | 중복 영역 제거 | IoU 기반 중복 바운딩박스 제거 | Pending | Medium |
-| E004-F001-T003 | 좌표 정규화 | 바운딩박스 좌표를 원본 이미지 크기 기준으로 정규화 | Pending | Medium |
-| E004-F001-T004 | 공백 문자 처리 | 불필요한 공백 제거 및 정리 | Pending | Low |
+| Task | 설명 | 산출물 |
+|------|------|--------|
+| T06 | 원본 이미지를 data/04_normal/ 에 복사 (파일명: {원본파일명}_normal.png) | data/04_normal/ |
 
-#### Feature 4.2: 결과 구조화
+#### F02-02: 오염 이미지 세트 생성 (노이즈 5단계)
 
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E004-F002-T001 | 결과 딕셔너리 생성 | text, confidence, bbox, language 포함 딕셔너리 생성 | Pending | High |
-| E004-F002-T002 | 메타데이터 추가 | 파일명, 처리 시간 등 메타데이터 추가 | Pending | Medium |
-| E004-F002-T003 | JSON 스키마 정의 | 출력 JSON 구조 정의 및 검증 | Pending | Medium |
+| Task | 설명 | 산출물 |
+|------|------|--------|
+| T07 | image_augmentor.py 오염 생성 함수 구현 (Gaussian 노이즈, Salt&Pepper, 얼룩 추가) | src/image_augmentor.py |
+| T08 | 단계별(스케일 10/30/50/70/90) 오염 파일 생성 및 저장 (파일명: {원본파일명}_noise{스케일}.png) | data/05_noisy/ |
 
-#### Feature 4.3: 결과 저장
+단계별 노이즈 파라미터 (공식: sigma=scale*0.6, sp_ratio=scale*0.0004, spot_radius=int(scale*0.4)):
 
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E004-F003-T001 | JSON 파일 저장 | data/output/ 폴더에 JSON 형식으로 저장 | Pending | High |
-| E004-F003-T002 | 파일명 자동 생성 | 원본 파일명 기반 출력 파일명 생성 | Pending | Medium |
-| E004-F003-T003 | 저장 경로 검증 | 출력 디렉토리 존재 확인 및 자동 생성 | Pending | Medium |
-| E004-F003-T004 | 인코딩 처리 | UTF-8 인코딩으로 한글 깨짐 방지 | Pending | High |
+| 단계 | 스케일 | Gaussian σ | S&P ratio | 얼룩 반경 | 설명 |
+|------|--------|-----------|----------|---------|------|
+| 1 | 10 | 6 | 0.004 | 4px | 미세 노이즈 (거의 정상) |
+| 2 | 30 | 18 | 0.012 | 12px | 경미한 오염 |
+| 3 | 50 | 30 | 0.02 | 20px | 중간 오염 |
+| 4 | 70 | 42 | 0.028 | 28px | 심한 오염 |
+| 5 | 90 | 54 | 0.036 | 36px | 극심한 오염 (판독 어려움) |
 
-#### Feature 4.4: 시각화
+#### F02-03: 오염+변형 이미지 세트 생성 (5단계)
 
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E004-F004-T001 | 바운딩박스 그리기 | 원본 이미지에 인식 영역 표시 | Pending | Medium |
-| E004-F004-T002 | 텍스트 오버레이 | 인식된 텍스트를 이미지에 표시 | Pending | Low |
-| E004-F004-T003 | 신뢰도 색상 표시 | 신뢰도에 따라 바운딩박스 색상 변경 | Pending | Low |
-| E004-F004-T004 | 시각화 이미지 저장 | 시각화 결과를 이미지 파일로 저장 | Pending | Medium |
+| Task | 설명 | 산출물 |
+|------|------|--------|
+| T09 | 왜곡 생성 함수 구현 (회전, 원근변환, 모션블러) | src/image_augmentor.py (add_distortion 함수) |
+| T10 | 단계별 오염+변형 조합 파일 생성 (파일명: {원본파일명}_distort{스케일}.png) | data/06_noisy_distorted/ |
 
----
+단계별 왜곡 파라미터 (공식: rotation=scale*0.2, offset=int(scale*0.6), kernel=int(scale*0.18)*2+1):
 
-### Epic 5: 통합 및 배치 처리
+| 단계 | 스케일 | 회전 각도 | 원근 오프셋 | 모션블러 커널 | 설명 |
+|------|--------|---------|-----------|------------|------|
+| 1 | 10 | ±2° | 6px | 3px | 미세 기울기 |
+| 2 | 30 | ±6° | 18px | 5px | 약한 변형 |
+| 3 | 50 | ±10° | 30px | 9px | 중간 변형 |
+| 4 | 70 | ±14° | 42px | 15px | 강한 변형 |
+| 5 | 90 | ±18° | 54px | 21px | 극심한 변형 (레이아웃 붕괴) |
 
-메인 스크립트 작성 및 배치 처리 기능 구현
+오염+변형 조합 스케일 매핑:
 
-#### Feature 5.1: 메인 스크립트 (test_ocr.py)
+| 단계 | 노이즈 스케일 | 왜곡 스케일 |
+|------|------------|-----------|
+| 1 | 10 | 10 |
+| 2 | 30 | 30 |
+| 3 | 50 | 50 |
+| 4 | 70 | 70 |
+| 5 | 90 | 90 |
 
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E005-F001-T001 | CLI 인자 파싱 | argparse를 이용한 명령줄 인자 처리 | Pending | High |
-| E005-F001-T002 | 단일 이미지 처리 모드 | --input 옵션으로 단일 이미지 처리 | Pending | High |
-| E005-F001-T003 | 전체 파이프라인 통합 | 전처리 → OCR → 후처리 → 저장 통합 | Pending | High |
-| E005-F001-T004 | 에러 핸들링 | 예외 상황 처리 및 로깅 | Pending | High |
-| E005-F001-T005 | 처리 시간 측정 | 각 단계별 소요 시간 측정 및 출력 | Pending | Medium |
+#### F02-04: 전처리 후 이미지 저장
 
-#### Feature 5.2: 배치 처리
+| Task | 설명 | 산출물 |
+|------|------|--------|
+| T11 | preprocessor.py 전처리 파이프라인 구현 (그레이스케일 → 노이즈제거 → 이진화 → CLAHE → 리사이징) | src/preprocessor.py |
+| T12 | 전처리 결과 이미지를 data/output/preprocessed/ 에 저장 (파일명: {원본파일명}_pre.png) | data/output/preprocessed/ |
 
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E005-F002-T001 | 폴더 스캔 기능 | 지정 폴더 내 모든 이미지 파일 검색 | Pending | High |
-| E005-F002-T002 | 확장자 필터링 | --extensions 옵션으로 처리 파일 형식 선택 | Pending | Medium |
-| E005-F002-T003 | 다중 이미지 순차 처리 | 이미지 리스트를 순차적으로 처리 | Pending | High |
-| E005-F002-T004 | 배치 결과 집계 | 전체 이미지 처리 결과 통계 출력 | Pending | Medium |
-| E005-F002-T005 | 부분 실패 처리 | 일부 이미지 실패 시 계속 진행 | Pending | High |
-
-#### Feature 5.3: 성능 최적화
-
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E005-F003-T001 | Reader 객체 재사용 | 배치 처리 시 Reader 객체 한 번만 초기화 | Pending | High |
-| E005-F003-T002 | GPU 메모리 관리 | GPU 사용 시 메모리 누수 방지 | Pending | Medium |
-| E005-F003-T003 | 병렬 처리 고려 | 멀티스레딩/멀티프로세싱 검토 (선택) | Pending | Low |
-| E005-F003-T004 | 캐싱 전략 | 중복 이미지 처리 방지 | Pending | Low |
-
-#### Feature 5.4: 유틸리티 함수 (utils.py)
-
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E005-F004-T001 | 파일 경로 검증 함수 | 파일 존재 여부 및 권한 확인 | Pending | High |
-| E005-F004-T002 | 로깅 설정 함수 | 로그 레벨 및 포맷 설정 | Pending | Medium |
-| E005-F004-T003 | 이미지 형식 변환 함수 | 다양한 형식 간 변환 유틸리티 | Pending | Low |
-| E005-F004-T004 | 좌표 변환 함수 | 바운딩박스 좌표 변환 유틸리티 | Pending | Medium |
+전처리 단계:
+- 그레이스케일 변환: cv2.cvtColor()
+- 노이즈 제거: Gaussian Blur
+- 이진화: Adaptive Threshold
+- 대비 강화: CLAHE
+- 리사이징: 장변 기준 1280px
 
 ---
 
-### Epic 6: 테스트 및 품질 보증
+### E03. 다중 라이브러리 OCR 실행
 
-단위 테스트, 통합 테스트 및 성능 평가
+**목표**: 4종 라이브러리 순차 실행, 처리시간/메모리 측정, 버전별 결과 저장
 
-#### Feature 6.1: 단위 테스트
+#### F03-01: OCR 엔진 모듈화
 
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E006-F001-T001 | preprocessor 테스트 | 전처리 함수별 단위 테스트 작성 | Pending | High |
-| E006-F001-T002 | ocr_engine 테스트 | OCR 실행 함수 테스트 작성 | Pending | High |
-| E006-F001-T003 | postprocessor 테스트 | 후처리 함수 테스트 작성 | Pending | High |
-| E006-F001-T004 | utils 테스트 | 유틸리티 함수 테스트 작성 | Pending | Medium |
-| E006-F001-T005 | pytest 설정 | pytest.ini 및 conftest.py 작성 | Pending | Medium |
+| Task | 설명 | 산출물 |
+|------|------|--------|
+| T13 | PaddleOCR 래퍼 함수 구현 (use_gpu=False, lang='korean', 결과 공통 JSON 스키마 변환) | src/multi_ocr_runner.py 내 paddle_ocr() |
+| T14 | EasyOCR 래퍼 함수 구현 (gpu=False, lang_list=['ko','en'], 결과 공통 JSON 스키마 변환) | src/multi_ocr_runner.py 내 easy_ocr() |
+| T15 | Tesseract OCR 래퍼 함수 구현 (pytesseract, lang='kor+eng', 결과 공통 JSON 스키마 변환) | src/multi_ocr_runner.py 내 tesseract_ocr() |
+| T16 | DocTR 래퍼 함수 구현 (CPU 모드, 결과 공통 JSON 스키마 변환) | src/multi_ocr_runner.py 내 doctr_ocr() |
 
-#### Feature 6.2: 통합 테스트
-
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E006-F002-T001 | 전체 파이프라인 테스트 | 이미지 입력부터 결과 저장까지 E2E 테스트 | Pending | High |
-| E006-F002-T002 | 배치 처리 테스트 | 다중 이미지 배치 처리 테스트 | Pending | Medium |
-| E006-F002-T003 | 에러 복구 테스트 | 예외 상황 처리 테스트 | Pending | Medium |
-
-#### Feature 6.3: 테스트 데이터 준비
-
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E006-F003-T001 | 샘플 이미지 수집 | 식품/의약품/화장품 라벨 이미지 50개 수집 | Pending | High |
-| E006-F003-T002 | 이미지 품질 다양화 | 고/중/저해상도, 다양한 조명 조건 | Pending | Medium |
-| E006-F003-T003 | Ground Truth 작성 | 샘플 이미지의 정답 텍스트 작성 | Pending | Medium |
-
-#### Feature 6.4: 성능 평가
-
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E006-F004-T001 | 정확도 평가 함수 | Character/Word Accuracy 계산 함수 작성 | Pending | Medium |
-| E006-F004-T002 | 처리 속도 측정 | 평균, 중앙값, 95 percentile 측정 | Pending | Medium |
-| E006-F004-T003 | 메모리 사용량 측정 | 피크 메모리 사용량 모니터링 | Pending | Low |
-| E006-F004-T004 | 성능 리포트 생성 | 테스트 결과를 종합한 성능 리포트 작성 | Pending | Medium |
-
----
-
-### Epic 7: 문서화 및 배포 준비
-
-프로젝트 문서 작성 및 배포 준비
-
-#### Feature 7.1: 코드 문서화
-
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E007-F001-T001 | Docstring 작성 | 모든 함수/클래스에 Google Style Docstring 작성 | Pending | Medium |
-| E007-F001-T002 | Type Hints 추가 | 타입 힌트를 통한 코드 가독성 향상 | Pending | Medium |
-| E007-F001-T003 | 인라인 주석 추가 | 복잡한 로직에 주석 추가 | Pending | Low |
-
-#### Feature 7.2: 프로젝트 문서 작성
-
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E007-F002-T001 | README.md 작성 | 프로젝트 소개, 설치, 실행 방법 작성 | Pending | High |
-| E007-F002-T002 | d0003_test.md 업데이트 | 테스트 시나리오 및 체크리스트 작성 | Pending | Medium |
-| E007-F002-T003 | d0004_todo.md 관리 | TODO 항목 및 디버깅 내역 정리 | Pending | Medium |
-| E007-F002-T004 | d0005_lib.md 작성 | 사용 라이브러리 및 종속성 문서화 | Pending | Medium |
-
-#### Feature 7.3: 배포 준비
-
-| ID | Task | 설명 | 상태 | 우선순위 |
-|----|------|------|------|---------|
-| E007-F003-T001 | pyproject.toml 최종 검토 | 의존성 버전 확정 및 메타데이터 작성 | Pending | High |
-| E007-F003-T002 | .gitignore 작성 | 불필요한 파일 제외 설정 | Pending | Medium |
-| E007-F003-T003 | 라이선스 파일 추가 | LICENSE 파일 추가 (선택) | Pending | Low |
-
----
-
-## 3. 스프린트 계획
-
-### Sprint 1: 환경 설정 + 핵심 OCR (2-3일)
-
-목표: 기본 개발 환경 구축 및 단일 이미지 OCR 처리 가능한 최소 기능 구현
-
-#### 포함 Epic/Feature
-
-- **Epic 1**: 환경 설정 및 프로젝트 구조
-  - Feature 1.1: 개발 환경 설정
-  - Feature 1.2: 폴더 구조 생성
-- **Epic 3**: OCR 엔진
-  - Feature 3.1: EasyOCR 초기화
-  - Feature 3.2: 텍스트 감지 및 인식
-  - Feature 3.3: 언어별 처리
-- **Epic 5**: 통합 및 배치 처리
-  - Feature 5.1: 메인 스크립트 (기본 기능만)
-
-#### 주요 Task
-
-1. Python 3.13 환경 구성 및 uv 설정
-2. 핵심 라이브러리 설치 (easyocr, opencv, pillow)
-3. 폴더 구조 생성
-4. EasyOCR Reader 초기화
-5. 단일 이미지 OCR 실행 및 결과 출력
-6. 기본 CLI 인자 파싱 구현
-
-#### 완료 조건
-
-- uv run python src/test_ocr.py --input [이미지경로] 실행 시 텍스트 인식 결과 콘솔 출력
-- 한국어/영어 혼합 텍스트 인식 가능
-- 신뢰도 및 바운딩박스 좌표 출력
-
----
-
-### Sprint 2: 전처리 + 후처리 (2-3일)
-
-목표: 이미지 전처리 및 결과 후처리, 구조화된 출력 저장
-
-#### 포함 Epic/Feature
-
-- **Epic 2**: 이미지 전처리 모듈
-  - Feature 2.1: 기본 이미지 처리
-  - Feature 2.2: 전처리 기법 구현
-  - Feature 2.3: 전처리 유틸리티
-- **Epic 4**: 결과 후처리 및 저장
-  - Feature 4.1: 결과 정제
-  - Feature 4.2: 결과 구조화
-  - Feature 4.3: 결과 저장
-  - Feature 4.4: 시각화
-
-#### 주요 Task
-
-1. 이미지 로드 및 형식 검증
-2. 그레이스케일, 이진화, 노이즈 제거 구현
-3. 전처리 파이프라인 통합
-4. 신뢰도 필터링 및 중복 제거
-5. JSON 결과 파일 저장
-6. 바운딩박스 시각화 구현
-
-#### 완료 조건
-
-- --preprocess 옵션으로 전처리 적용 가능
-- data/output/ 폴더에 JSON 결과 저장
-- --visualize 옵션으로 바운딩박스 시각화 이미지 생성
-
----
-
-### Sprint 3: 배치 처리 + 최적화 + 테스트 (2-3일)
-
-목표: 배치 처리 기능, 성능 최적화, 테스트 및 문서화
-
-#### 포함 Epic/Feature
-
-- **Epic 5**: 통합 및 배치 처리
-  - Feature 5.2: 배치 처리
-  - Feature 5.3: 성능 최적화
-  - Feature 5.4: 유틸리티 함수
-- **Epic 6**: 테스트 및 품질 보증
-  - Feature 6.1: 단위 테스트
-  - Feature 6.2: 통합 테스트
-  - Feature 6.3: 테스트 데이터 준비
-  - Feature 6.4: 성능 평가
-- **Epic 7**: 문서화 및 배포 준비
-  - Feature 7.1: 코드 문서화
-  - Feature 7.2: 프로젝트 문서 작성
-  - Feature 7.3: 배포 준비
-
-#### 주요 Task
-
-1. 폴더 스캔 및 다중 이미지 처리
-2. Reader 객체 재사용 및 GPU 메모리 관리
-3. 유틸리티 함수 작성
-4. 단위 테스트 및 통합 테스트 작성
-5. 샘플 이미지 50개 수집 및 Ground Truth 작성
-6. 성능 평가 및 리포트 생성
-7. Docstring, Type Hints 추가
-8. README.md 및 관련 문서 작성
-
-#### 완료 조건
-
-- --batch 옵션으로 폴더 내 모든 이미지 일괄 처리
-- pytest 실행 시 모든 테스트 통과
-- 성능 평가 리포트 생성 (정확도, 처리 속도)
-- 문서 완성 (README, d0003, d0004, d0005)
-
----
-
-## 4. 기술 설계
-
-### 4.1 모듈 구조
-
-```
-src/
-├── test_ocr.py           # 메인 실행 파일 (CLI 진입점)
-├── ocr_engine.py         # EasyOCR 래퍼 클래스
-├── preprocessor.py       # 이미지 전처리 모듈
-├── postprocessor.py      # 결과 후처리 모듈
-├── visualizer.py         # 바운딩박스 시각화
-└── utils.py              # 유틸리티 함수
-```
-
-#### 모듈별 책임
-
-| 모듈 | 책임 | 주요 함수/클래스 |
-|------|------|-----------------|
-| test_ocr.py | CLI 인자 파싱, 전체 파이프라인 조율, 배치 처리 | main(), process_single(), process_batch() |
-| ocr_engine.py | EasyOCR Reader 관리, OCR 실행 | OCREngine 클래스, detect_text() |
-| preprocessor.py | 이미지 전처리 (그레이스케일, 이진화 등) | ImagePreprocessor 클래스, preprocess() |
-| postprocessor.py | 결과 정제 (필터링, 정규화, 구조화) | PostProcessor 클래스, filter_results() |
-| visualizer.py | 바운딩박스 그리기, 시각화 이미지 생성 | Visualizer 클래스, draw_bboxes() |
-| utils.py | 파일 검증, 로깅, 좌표 변환 등 | validate_file(), setup_logger(), convert_coords() |
-
-### 4.2 데이터 흐름
-
-```
-[이미지 입력]
-    ↓
-[utils.validate_file()]  → 파일 검증
-    ↓
-[preprocessor.preprocess()]  → 전처리
-    ↓
-[ocr_engine.detect_text()]  → OCR 실행
-    ↓
-[postprocessor.filter_results()]  → 결과 정제
-    ↓
-[postprocessor.structure_results()]  → 구조화
-    ↓
-[visualizer.draw_bboxes()] (선택)  → 시각화
-    ↓
-[저장: JSON 파일, 시각화 이미지]
-    ↓
-[결과 출력]
-```
-
-### 4.3 주요 클래스 설계
-
-#### OCREngine 클래스
-
-```python
-class OCREngine:
-    """
-    EasyOCR을 래핑하는 OCR 엔진 클래스
-    """
-    def __init__(self, languages=['ko', 'en'], gpu=False):
-        """
-        Args:
-            languages: 인식 언어 목록
-            gpu: GPU 사용 여부
-        """
-        pass
-
-    def detect_text(self, image):
-        """
-        이미지에서 텍스트 감지 및 인식
-
-        Args:
-            image: numpy array 형식 이미지
-
-        Returns:
-            List[Dict]: 인식 결과 리스트
-        """
-        pass
-```
-
-#### ImagePreprocessor 클래스
-
-```python
-class ImagePreprocessor:
-    """
-    이미지 전처리 파이프라인
-    """
-    def __init__(self, options=None):
-        """
-        Args:
-            options: 전처리 옵션 딕셔너리
-        """
-        pass
-
-    def preprocess(self, image):
-        """
-        전처리 파이프라인 실행
-
-        Args:
-            image: 원본 이미지
-
-        Returns:
-            전처리된 이미지
-        """
-        pass
-
-    def grayscale(self, image):
-        """그레이스케일 변환"""
-        pass
-
-    def denoise(self, image):
-        """노이즈 제거"""
-        pass
-
-    def binarize(self, image):
-        """이진화"""
-        pass
-```
-
-#### PostProcessor 클래스
-
-```python
-class PostProcessor:
-    """
-    OCR 결과 후처리
-    """
-    def filter_results(self, results, confidence_threshold=0.3):
-        """
-        신뢰도 기반 필터링
-
-        Args:
-            results: OCR 원시 결과
-            confidence_threshold: 신뢰도 임계값
-
-        Returns:
-            필터링된 결과
-        """
-        pass
-
-    def structure_results(self, results, metadata=None):
-        """
-        결과를 구조화된 딕셔너리로 변환
-
-        Args:
-            results: 필터링된 결과
-            metadata: 메타데이터 (파일명, 처리 시간 등)
-
-        Returns:
-            구조화된 결과 딕셔너리
-        """
-        pass
-```
-
-### 4.4 데이터 스키마
-
-#### OCR 결과 JSON 스키마
-
+OCR 결과 공통 JSON 스키마:
 ```json
 {
-  "filename": "sample_label.jpg",
-  "timestamp": "2026-01-28T10:30:00",
-  "processing_time": 3.45,
-  "image_size": {
-    "width": 1920,
-    "height": 1080
+  "text": "인식된 텍스트",
+  "confidence": 0.92,
+  "bbox": [[x1,y1],[x2,y2],[x3,y3],[x4,y4]],
+  "processing_time_sec": 1.23,
+  "peak_memory_mb": 512.5
+}
+```
+
+OCR 라이브러리 실행 옵션:
+
+| 라이브러리 | 한글 지원 | CPU 설정 키 옵션 |
+|-----------|---------|----------------|
+| PaddleOCR | 지원 (korean) | use_gpu=False, lang='korean', use_angle_cls=True |
+| EasyOCR | 지원 (kor) | gpu=False, lang_list=['ko','en'] |
+| Tesseract OCR | 지원 (kor) | lang='kor+eng', config='--psm 3' |
+| DocTR | 제한적 (영어 위주) | CPU 기본, det_arch='db_resnet50' |
+
+#### F03-02: 다중 라이브러리 일괄 실행
+
+| Task | 설명 | 산출물 |
+|------|------|--------|
+| T17 | multi_ocr_runner.py 순차 실행 루프 구현 (time.perf_counter() + tracemalloc 동시 측정) | src/multi_ocr_runner.py |
+| T18 | 라이브러리별 결과 JSON 저장 (data/output/ocr_results/{lib}/{파일명}.json) | 4개 라이브러리 결과 JSON |
+
+저장 경로:
+- PaddleOCR: data/output/ocr_results/paddle/{파일명}.json
+- EasyOCR: data/output/ocr_results/easy/{파일명}.json
+- Tesseract: data/output/ocr_results/tesseract/{파일명}.json
+- DocTR: data/output/ocr_results/doctr/{파일명}.json
+
+성능 측정 방법:
+```python
+import time, tracemalloc
+tracemalloc.start()
+start_time = time.perf_counter()
+result = ocr_function(image)
+elapsed = time.perf_counter() - start_time
+current, peak = tracemalloc.get_traced_memory()
+tracemalloc.stop()
+# peak_memory_mb = peak / 1024 / 1024
+```
+
+#### F03-03: 모델 버전별 실행
+
+| Task | 설명 | 산출물 |
+|------|------|--------|
+| T19 | v1.0 실행 (data/04_normal/ 정상 이미지 대상, 4종 라이브러리) | v1.0 결과 JSON, v1.0_baseline.csv |
+| T20 | v2.0 실행 (noise30/50, distort30/50 이미지 대상, 4종 라이브러리) | v2.0 결과 JSON, v2.0_medium.csv |
+| T21 | v3.0 실행 (noise70/90, distort70/90 이미지 대상, 4종 라이브러리) | v3.0 결과 JSON, v3.0_extreme.csv |
+
+버전별 데이터셋 매핑:
+
+| 버전 | 조건 | 사용 스케일 | 데이터 경로 |
+|------|------|-----------|-----------|
+| v1.0 | 정상 | - | data/04_normal/ |
+| v2.0 | 오염 2~3단계 | 30, 50 | data/05_noisy/..._noise30, _noise50 |
+| v2.0 | 오염+변형 2~3단계 | 30, 50 | data/06_noisy_distorted/..._distort30, _distort50 |
+| v3.0 | 오염 4~5단계 | 70, 90 | data/05_noisy/..._noise70, _noise90 |
+| v3.0 | 오염+변형 4~5단계 | 70, 90 | data/06_noisy_distorted/..._distort70, _distort90 |
+
+---
+
+### E04. 검증 프로세스
+
+**목표**: 3레이어 검증(입력/결과/비교)으로 실험 신뢰성 보장
+
+#### F04-01: 레이어1 입력 검증 (Input Validation)
+
+**실행 시점**: 파이프라인 1단계(PDF 분할) 완료 직후
+
+| Task | 설명 | 산출물 |
+|------|------|--------|
+| T22 | input_validator.py 구현 (파일 존재, 해상도 기준, ground truth 최소 글자 수 50자, 파일 손상 여부) | src/input_validator.py |
+| T23 | 검증 결과 input_validation.json 출력 (total_pages, valid_pages, excluded_pages 목록 포함) | data/output/reports/input_validation.json |
+
+입력 검증 항목:
+
+| 항목 | 검증 기준 | 실패 시 처리 |
+|------|---------|------------|
+| PDF ground truth 추출 완료 | 페이지별 .txt 파일 존재 여부 | 해당 페이지 제외 + 경고 로그 |
+| 이미지 파일 생성 완료 | 단계별 예상 파일 수 vs 실제 수 비교 | 누락 파일 재생성 |
+| 이미지 해상도 기준 | DPI 300, 최소 640x480 충족 | 해당 이미지 제외 |
+| 파일 손상 여부 | PIL로 이미지 열기 시도 | 손상 파일 목록 기록 후 제외 |
+| ground truth 최소 글자 수 | 페이지당 50자 이상 | 짧은 페이지 제외 |
+
+출력 JSON 구조:
+```json
+{
+  "total_pages": 100,
+  "valid_pages": 97,
+  "excluded_pages": [{"page": 3, "reason": "text_too_short"}],
+  "validation_passed": true
+}
+```
+
+#### F04-02: 레이어2 결과 검증 (Result Validation)
+
+**실행 시점**: 각 라이브러리 OCR 실행 직후
+
+| Task | 설명 | 산출물 |
+|------|------|--------|
+| T24 | CER/WER 계산 모듈 구현 (python-Levenshtein으로 CER, jiwer로 WER, 정규화 CER) | src/accuracy_evaluator.py 내 calc_cer(), calc_wer() |
+| T25 | 신뢰도 이상치 탐지 구현 (confidence=0 과다 30% 이상, 전체 빈 결과, 평균 confidence<0.2) | src/accuracy_evaluator.py 내 detect_anomaly() |
+| T26 | 라이브러리별 result_validation_{lib}.json 출력 | data/output/reports/result_validation_{lib}.json |
+
+결과 검증 항목:
+
+| 이상 유형 | 탐지 조건 | 조치 |
+|---------|---------|------|
+| 신뢰도 제로 과다 | 결과의 30% 이상이 confidence=0 | 해당 페이지 재처리 플래그 |
+| 전체 빈 결과 | OCR 결과 텍스트 없음 | 오류 로그 + 제외 |
+| 극단적 저신뢰도 | 평균 신뢰도 < 0.2 | 경고 로그 |
+
+결과 필터링: 신뢰도 0.3 미만 결과 제거, IoU 기반 중복 바운딩박스 제거
+
+#### F04-03: 레이어3 비교 검증 (Comparative Validation)
+
+**실행 시점**: 파이프라인 6단계(리포트 생성) 완료 후 전체 결과 집계 시
+
+| Task | 설명 | 산출물 |
+|------|------|--------|
+| T27 | 단조성 확인 구현 (v1.0 CER < v2.0 CER < v3.0 CER, 노이즈 단계 간 단조 증가 검증) | src/accuracy_evaluator.py 내 monotonicity_check() |
+| T28 | t-test 유의미성 검증 구현 (scipy.stats.ttest_rel, Wilcoxon signed-rank, Cohen's d) | src/accuracy_evaluator.py 내 ttest_libs() |
+| T29 | 임계 단계 탐지 구현 (CER 50% 초과 첫 단계, 이전 단계 대비 CER 20%p 급증 단계) | src/accuracy_evaluator.py 내 detect_threshold_stage() |
+| T30 | comparative_validation.json 출력 (단조성/유의미성/임계단계 종합) | data/output/reports/comparative_validation.json |
+
+비교 검증 기준:
+
+| 검증 유형 | 기준 | 위반 시 처리 |
+|---------|------|------------|
+| 버전 간 단조 증가 | CER(v1.0) < CER(v2.0) < CER(v3.0) | 경고 로그 + 재검토 플래그 |
+| 노이즈 단계 간 단조 증가 | 단계1 < 2 < 3 < 4 < 5 | 해당 단계 데이터 재생성 검토 |
+| 통계적 유의미성 | p-value < 0.05 | 결과에 비유의미 표기 |
+| 효과 크기 | Cohen's d > 0.5 (중간 이상) | 결과에 효과크기 표기 |
+| 판독 불가 임계 | CER 50% 초과 | 임계 단계로 기록 |
+| 급격한 성능 저하 | 이전 단계 대비 CER 20%p 급증 | 급격한 성능 저하 단계로 기록 |
+
+출력 JSON 구조:
+```json
+{
+  "monotonicity": {"paddle": "pass", "easy": "pass", "tesseract": "warn", "doctr": "pass"},
+  "significance": {
+    "paddle_vs_easy": {"p_value": 0.003, "significant": true, "cohens_d": 0.72}
   },
-  "results": [
-    {
-      "text": "유통기한: 2026.12.31",
-      "confidence": 0.92,
-      "bbox": [[10, 20], [200, 20], [200, 50], [10, 50]],
-      "language": "ko"
-    },
-    {
-      "text": "Product Name",
-      "confidence": 0.88,
-      "bbox": [[10, 60], [180, 60], [180, 90], [10, 90]],
-      "language": "en"
-    }
-  ],
-  "summary": {
-    "total_detected": 15,
-    "total_accepted": 12,
-    "average_confidence": 0.85
+  "threshold_detection": {
+    "paddle": {"noise_threshold_stage": 4, "distort_threshold_stage": 3},
+    "easy":   {"noise_threshold_stage": 4, "distort_threshold_stage": 3},
+    "tesseract": {"noise_threshold_stage": 3, "distort_threshold_stage": 2},
+    "doctr":  {"noise_threshold_stage": 3, "distort_threshold_stage": 2}
   }
 }
 ```
 
 ---
 
+### E05. 리포트 생성 및 시각화
+
+**목표**: 라이브러리 x 조건 x 단계 교차 분석 리포트 및 시각화 차트 생성
+
+#### F05-01: 비교 리포트 생성
+
+| Task | 설명 | 산출물 |
+|------|------|--------|
+| T31 | accuracy_evaluator.py 교차 분석 구현 (라이브러리 x 이미지 조건 x 단계별 정확도 집계) | src/accuracy_evaluator.py |
+| T32 | comparison_report.csv (수치: 정확도/처리시간/메모리) + comparison_report.json (상세: 바운딩박스/텍스트) | data/output/reports/ |
+
+#### F05-02: 버전별 리포트
+
+| Task | 설명 | 산출물 |
+|------|------|--------|
+| T33 | v1.0_baseline.csv / v2.0_medium.csv / v3.0_extreme.csv 저장 | data/output/reports/ |
+
+#### F05-03: 시각화
+
+| Task | 설명 | 산출물 |
+|------|------|--------|
+| T34 | 라이브러리별 CER 비교 막대 차트 생성 (matplotlib, 조건별) | data/output/reports/chart_cer_comparison.png |
+| T35 | 단계별 성능 저하 곡선 차트 생성 (x: 노이즈/왜곡 단계, y: CER, 라이브러리별 선) | data/output/reports/chart_degradation_curve.png |
+
+---
+
+## 3. 스프린트 계획
+
+| 스프린트 | 기간 | Epic | 주요 산출물 |
+|---------|------|------|-----------|
+| S00 | 사전 | E01-F01-00 | **[완료]** 초기 테스트 PDF 2종 수동 선정 및 다운로드 (tax_policy_2025.pdf, population_2025_2045.pdf) |
+| S01 | 1주차 | E01-F01-02 | **[완료]** td3001_pdf_splitter.py, data/03_pdf_pages/ 이미지, data/02_pdf_source/text/ ground truth |
+| S02 | 2주차 | E02 | **[완료]** td3002_image_augmentor.py, td3003_preprocessor.py, data/04_normal/ / data/05_noisy/ / data/06_noisy_distorted/ 완성 |
+| S03 | 3주차 | E03 | **[완료]** td3004_multi_ocr_runner.py, 4종 OCR 래퍼+성능측정 (TC-T13~T19, 11/11 PASS) |
+| S04 | 4주차 | E04 + E05 | **[완료]** td3005~td3007 구현, td3008_pipeline.py, 검증 3레이어 모듈, 리포트/시각화 모듈 (TC-T22~T35, 39/39 PASS) |
+| S05 | 5주차 | E01-데이터선정 | **[완료]** td3009_page_selector.py 구현 + population_2025_2045.pdf 8페이지 선정/추출 (TC-T37, 10/10 PASS) |
+| S06 | 6주차 | E03+E04+E05 | **[완료]** 이미지 세트 생성(88개), easyocr+doctr OCR 실행(v1~v3), T23/T26/T30/T32~T35 전 종목 완료 |
+| S07 | 7주차 | E03+E04+E05 | **[완료]** Tesseract OCR 실행(72 JSON), 3종 검증/리포트/차트 재생성, td4001 최종 보고서 |
+| S08 | 8주차 | E01+E03+E04 | **[완료]** tax_policy_2025.pdf 파이프라인(페이지선정+이미지세트+OCR 3종), 2 PDF 합산 검증/리포트 갱신 |
+| S09 | 9주차 | E03+E04+E05 | **[완료]** PaddleOCR 실행 및 4종 검증: Python 3.13 venv 구성, AMD CPU 패치, 144 JSON 생성, result_validation_paddle.json, comparative_validation.json/차트 4종 재생성 |
+| S10 | 10주차 | E01 | **[완료]** 한국은행 PDF 2종(bok_economic_outlook_2025_02, bok_financial_stability_2024_12) 크롤링+OCR 파이프라인 스크립트 작성 |
+| S11 | 11주차 | E04+E05 | **[완료]** calc_cer_line_aligned 파이프라인 적용 (T39/T40), LIBS 4종 확장, td3011 단위개발문서 신설 |
+
+---
+
+## 4. 기술 설계
+
+### 4.1 src/ 모듈 설계
+
+| 파일 | 역할 | 주요 함수 |
+|------|------|---------|
+| td3001_pdf_splitter.py | PDF 분할 및 텍스트 추출 | split_pdf_to_images(pdf_path, dpi=300), extract_text_per_page(pdf_path) |
+| td3002_image_augmentor.py | 이미지 조건 세트 생성 | add_noise(img, scale), add_distortion(img, scale), generate_noisy_set(), generate_distorted_set() |
+| td3003_preprocessor.py | OCR용 이미지 전처리 | preprocess(img), save_preprocessed(img, output_path) |
+| td3004_multi_ocr_runner.py | 4종 OCR 일괄 실행 | run_all_libs(img_path), paddle_ocr(img), easy_ocr(img), tesseract_ocr(img), doctr_ocr(img), measure_performance(func) |
+| td3005_input_validator.py | 레이어1 입력 검증 | validate_inputs(pages_dir, gt_dir), save_report(result, output_path) |
+| td3006_accuracy_evaluator.py | CER/WER 계산 및 비교 검증 | calc_cer(gt, pred), calc_wer(gt, pred), detect_anomaly(results), monotonicity_check(v1, v2, v3), ttest_libs(cer_a, cer_b), detect_threshold_stage(cer_by_stage) |
+| td3007_report_generator.py | 리포트 생성 및 시각화 | generate_comparison_report(cer_data, perf_data, output_dir), generate_version_reports(), plot_cer_comparison(data), plot_degradation_curve(data) |
+| td3008_pipeline.py | 파이프라인 오케스트레이션 | run_data_prep(), run_ocr(), run_validation(), run_reports(), run_full_pipeline() |
+| td3009_page_selector.py | PDF 페이지 선정 및 추출 | analyze_pdf_pages(pdf_path), select_pages(pdf_path, n_text=6, n_image=2, min_chars=800), extract_selected_pages(pdf_path, selected, output_dir), save_selection_report() |
+
+### 4.2 데이터 흐름
+
+```
+PDF (data/02_pdf_source/)
+    |
+    v
+pdf_splitter.py
+    |-- pages(PNG) → data/03_pdf_pages/
+    `-- gt(TXT)    → data/02_pdf_source/text/
+    |
+    v
+[레이어1 입력 검증] input_validator.py
+    → data/output/reports/input_validation.json
+    |
+    v
+image_augmentor.py
+    |-- normal    → data/04_normal/
+    |-- noisy_N   → data/05_noisy/
+    `-- distort_N → data/06_noisy_distorted/
+    |
+    v
+preprocessor.py → data/output/preprocessed/
+    |
+    v
+multi_ocr_runner.py
+    |-- paddle    → data/output/ocr_results/paddle/
+    |-- easy      → data/output/ocr_results/easy/
+    |-- tesseract → data/output/ocr_results/tesseract/
+    `-- doctr     → data/output/ocr_results/doctr/
+    |
+    v
+[레이어2 결과 검증] accuracy_evaluator.py
+    → data/output/reports/result_validation_{lib}.json
+    |
+    v
+report_generator.py
+    |-- comparison_report.csv / .json
+    |-- v1.0_baseline.csv / v2.0_medium.csv / v3.0_extreme.csv
+    |-- chart_cer_comparison.png
+    `-- chart_degradation_curve.png
+    |
+    v
+[레이어3 비교 검증] accuracy_evaluator.py
+    → data/output/reports/comparative_validation.json
+```
+
+### 4.3 파라미터 상수 정의
+
+노이즈/왜곡 단계별 파라미터를 config.json 또는 constants.py에 정의:
+
+| 스케일 | Gaussian σ | S&P ratio | 얼룩 반경 | 회전각 | 원근 오프셋 | 모션블러 커널 |
+|--------|-----------|----------|---------|------|-----------|------------|
+| 10 | 6 | 0.004 | 4px | ±2° | 6px | 3px |
+| 30 | 18 | 0.012 | 12px | ±6° | 18px | 5px |
+| 50 | 30 | 0.02 | 20px | ±10° | 30px | 9px |
+| 70 | 42 | 0.028 | 28px | ±14° | 42px | 15px |
+| 90 | 54 | 0.036 | 36px | ±18° | 54px | 21px |
+
+### 4.4 파일명 규칙
+
+| 종류 | 파일명 형식 | 예시 |
+|------|-----------|------|
+| PDF 원본 | {문서명}.pdf | report_2025.pdf |
+| 페이지 이미지 | {문서명}_p{N:03d}.png | report_2025_p001.png |
+| ground truth | {문서명}_p{N:03d}.txt | report_2025_p001.txt |
+| 정상 이미지 | {문서명}_p{N:03d}_normal.png | report_2025_p001_normal.png |
+| 오염 이미지 | {문서명}_p{N:03d}_noise{스케일}.png | report_2025_p001_noise50.png |
+| 오염+변형 | {문서명}_p{N:03d}_distort{스케일}.png | report_2025_p001_distort50.png |
+| 전처리 이미지 | {원본파일명}_pre.png | report_2025_p001_normal_pre.png |
+| OCR 결과 | {원본파일명}.json | report_2025_p001_noise50.json |
+
+### 4.5 검증 실행 흐름
+
+```
+[파이프라인 1단계 완료]
+   |
+   v
+레이어 1: 입력 검증
+   - 통과 → 다음 단계 진행
+   - 실패 → 문제 파일 제외 후 진행 (중단 없음)
+   |
+   v
+[파이프라인 4단계: OCR 실행]
+   |
+   v
+레이어 2: 결과 검증 (라이브러리별 즉시 실행)
+   - CER/WER 계산
+   - 이상치 탐지
+   - JSON 스키마 검증
+   |
+   v
+[파이프라인 6단계: 리포트 생성]
+   |
+   v
+레이어 3: 비교 검증 (전체 결과 집계 후 실행)
+   - 단조성 확인
+   - t-test 유의미성 검증
+   - 임계 단계 탐지
+   |
+   v
+[최종 검증 리포트 생성]
+   - data/output/reports/input_validation.json
+   - data/output/reports/result_validation_{lib}.json
+   - data/output/reports/comparative_validation.json
+```
+
+---
+
 ## 5. 리스크 관리
 
-### 5.1 기술적 리스크
-
-| 리스크 | 영향도 | 발생 가능성 | 대응 방안 |
-|--------|--------|------------|----------|
-| 한국어 인식률이 목표(70%) 미달 | High | Medium | 전처리 강화, 이미지 품질 향상, 후처리 규칙 추가 |
-| GPU 미지원 환경에서 처리 속도 저하 | Medium | High | CPU 최적화, 배치 크기 조정, 처리 시간 완화 |
-| 메모리 부족으로 대용량 이미지 처리 실패 | Medium | Medium | 이미지 리사이징, 메모리 모니터링, 스트리밍 처리 |
-| EasyOCR 모델 다운로드 실패 | Low | Low | 모델 로컬 캐싱, 대체 다운로드 경로 제공 |
-| 특정 폰트/스타일 인식 실패 | Medium | Medium | 다양한 샘플 테스트, 전처리 파라미터 튜닝 |
-
-### 5.2 일정 리스크
-
-| 리스크 | 영향도 | 발생 가능성 | 대응 방안 |
-|--------|--------|------------|----------|
-| 테스트 데이터 수집 지연 | Medium | Medium | 온라인 공개 데이터셋 활용, 샘플 수 축소 |
-| 성능 최적화 시간 부족 | Low | Medium | Sprint 3에서 우선순위 조정, 선택 기능 제외 |
-| 문서 작성 시간 부족 | Low | Low | 코드 작성과 병행하여 Docstring 우선 작성 |
-
-### 5.3 품질 리스크
-
-| 리스크 | 영향도 | 발생 가능성 | 대응 방안 |
-|--------|--------|------------|----------|
-| 테스트 커버리지 부족 | Medium | Medium | 핵심 모듈 우선 테스트, 자동화 테스트 도입 |
-| 에러 핸들링 누락 | High | Medium | 예외 상황 체크리스트 작성, 코드 리뷰 |
-| 한글 인코딩 문제 | Medium | Low | UTF-8 인코딩 강제, 인코딩 테스트 추가 |
+| 리스크 | 확률 | 영향 | 대응 방안 |
+|--------|------|------|---------|
+| CPU 모드 처리 속도 과다 | 높음 | 높음 | 페이지 수 제한 (테스트용 10~20페이지), 라이브러리 순차 실행으로 메모리 관리 |
+| PaddleOCR / DocTR 한글 인식 저조 | 중간 | 중간 | 기대치 낮게 설정, 결과 그대로 기록 (비교 목적) |
+| PDF ground truth 추출 불량 (스캔 PDF) | 중간 | 높음 | 텍스트 레이어 있는 PDF만 선정, 스캔 PDF 크롤링 단계에서 제외 |
+| 메모리 부족 (16GB RAM) | 낮음 | 높음 | 라이브러리 순차 실행, 각 실행 후 모델 객체 명시적 해제 (del, gc.collect()) |
+| DocTR 한글 지원 부재 | 높음 | 낮음 | 영문 혼합 문서에서의 비교 데이터로 활용, 결과 그대로 리포트 |
+| 노이즈/왜곡 파라미터 단조성 미보장 | 낮음 | 중간 | 생성 후 레이어3 단조성 검증에서 자동 탐지 |
+| ground truth 공백/특수문자 처리 불일치 | 중간 | 중간 | CER 계산 시 정규화 (대소문자, 공백 통일) 전처리 적용 |
 
 ---
 
-## 6. 진행 추적
+## 6. 의사결정 기록
 
-### 6.1 Epic 진행 상황
-
-| Epic | 완료율 | 상태 | 담당자 | 비고 |
-|------|--------|------|--------|------|
-| Epic 1: 환경 설정 및 프로젝트 구조 | 0% | Not Started | - | Sprint 1 |
-| Epic 2: 이미지 전처리 모듈 | 0% | Not Started | - | Sprint 2 |
-| Epic 3: OCR 엔진 | 0% | Not Started | - | Sprint 1 |
-| Epic 4: 결과 후처리 및 저장 | 0% | Not Started | - | Sprint 2 |
-| Epic 5: 통합 및 배치 처리 | 0% | Not Started | - | Sprint 1, 3 |
-| Epic 6: 테스트 및 품질 보증 | 0% | Not Started | - | Sprint 3 |
-| Epic 7: 문서화 및 배포 준비 | 0% | Not Started | - | Sprint 3 |
-
-### 6.2 주요 마일스톤
-
-| 마일스톤 | 목표일 | 상태 | 설명 |
-|---------|--------|------|------|
-| M1: 환경 설정 완료 | Sprint 1 Day 1 | Pending | uv 설정, 라이브러리 설치 완료 |
-| M2: 단일 이미지 OCR 실행 | Sprint 1 Day 2-3 | Pending | 기본 OCR 기능 동작 |
-| M3: 전처리 파이프라인 완성 | Sprint 2 Day 1-2 | Pending | 모든 전처리 기법 구현 |
-| M4: JSON 저장 및 시각화 | Sprint 2 Day 3 | Pending | 구조화된 결과 저장 |
-| M5: 배치 처리 기능 완성 | Sprint 3 Day 1 | Pending | 다중 이미지 일괄 처리 |
-| M6: 테스트 완료 | Sprint 3 Day 2 | Pending | 단위/통합 테스트 통과 |
-| M7: 문서화 및 배포 준비 | Sprint 3 Day 3 | Pending | README 작성, 문서 정리 |
-
-### 6.3 작업 우선순위
-
-#### Must Have (필수)
-
-1. 개발 환경 설정 (Epic 1)
-2. EasyOCR 초기화 및 텍스트 인식 (Epic 3)
-3. 기본 전처리 (그레이스케일, 이진화) (Epic 2)
-4. 결과 정제 및 JSON 저장 (Epic 4)
-5. 메인 스크립트 통합 (Epic 5)
-6. 단위 테스트 (Epic 6)
-
-#### Should Have (중요)
-
-1. 고급 전처리 (노이즈 제거, 대비 강화) (Epic 2)
-2. 바운딩박스 시각화 (Epic 4)
-3. 배치 처리 (Epic 5)
-4. 통합 테스트 (Epic 6)
-5. 코드 문서화 (Epic 7)
-
-#### Could Have (선택)
-
-1. 언어별 분류 (Epic 3)
-2. 병렬 처리 (Epic 5)
-3. 성능 평가 리포트 (Epic 6)
-4. 전처리 옵션 커스터마이징 (Epic 2)
-
-### 6.4 문제점 및 해결 상황
-
-| 문제 | 발견일 | 심각도 | 상태 | 해결 방안 |
-|------|--------|--------|------|----------|
-| - | - | - | - | - |
-
-> 문제 발생 시 이 섹션을 업데이트하고, 해결된 내용은 doc/d0010_history.md로 이동
+| 날짜 | 결정 사항 | 이유 |
+|------|---------|------|
+| 2026-02-23 | CPU 모드 고정 | Ryzen 5 5600G 내장 GPU는 CUDA 미지원으로 GPU 가속 불가 |
+| 2026-02-23 | 노이즈/왜곡 5단계 (스케일 10/30/50/70/90) | 균등 간격으로 성능 저하 곡선 관찰 가능, 실험 시간 과다 방지 |
+| 2026-02-23 | ground truth = PDF 텍스트 레이어 직접 추출 | 수동 라벨링 없이 자동화 가능, 스캔 PDF 제외로 품질 보장 |
+| 2026-02-23 | DocTR 포함 (한글 지원 제한적) | 영문 혼합 문서 처리 비교 목적, 4종 라이브러리 종합 비교를 위해 포함 |
+| 2026-02-23 | v1.0 / v2.0 / v3.0 3단계 버전 구조 | 단조적 난이도 증가로 성능 저하 패턴을 단계적으로 관찰 가능 |
+| 2026-02-23 | 검증 3레이어 구조 (입력/결과/비교) | 각 파이프라인 단계에서 독립적 품질 보장, 문제 조기 발견 |
+| 2026-02-23 | 전처리 결과 이미지 파일 저장 | OCR 입력 이미지 재현성 보장, 디버깅 및 결과 검토 용이 |
+| 2026-02-23 | 신뢰도 필터링 임계값 0.3 | 너무 낮은 신뢰도 결과 제거로 평가 왜곡 방지 |
 
 ---
 
-## 7. 참고 사항
+## 7. 진행 추적
 
-### 7.1 코딩 컨벤션
-
-- PEP 8 스타일 가이드 준수
-- Google Style Docstring 사용
-- Type Hints 필수 적용
-- 함수/클래스명: snake_case / PascalCase
-- 상수: UPPER_CASE
-
-### 7.2 Git 커밋 메시지 규칙
-
-```
-type(scope): subject
-
-body (optional)
-```
-
-- type: feat, fix, docs, style, refactor, test, chore
-- 예시: `feat(ocr): add EasyOCR text detection`
-
-### 7.3 필수 확인 사항
-
-- 모든 임시 파일은 tmp/ 폴더에만 생성
-- 프로젝트 루트에 .py 파일 생성 금지
-- 에러 발생 시 d0004_todo.md에 기록
-- 변경 사항은 d0010_history.md에 이력 관리
-
-### 7.4 연관 문서
-
-- doc/d0001_prd.md: 프로젝트 요구사항 정의서
-- doc/d0003_test.md: 테스트 가이드
-- doc/d0004_todo.md: TODO 및 디버깅
-- doc/d0005_lib.md: 라이브러리 문서
-- doc/d0010_history.md: 변경 이력
+| Task | 담당 | 상태 | 완료일 | 비고 |
+|------|------|------|------|------|
+| T00a (텍스트 위주 PDF 수동 선정) | Claude | **완료** | 2026-02-23 | tax_policy_2025.pdf (10.4MB, PDF-1.4) |
+| T00b (차트혼합 PDF 수동 선정) | Claude | **완료** | 2026-02-23 | population_2025_2045.pdf (9.2MB, PDF-1.6) |
+| T01 (crawler.py) | - | 대기 | - | 한글 PDF 크롤링 (추후 확장) |
+| T02 (PDF 유효성 검사) | - | 대기 | - | 텍스트 레이어 유무 확인 |
+| T03 (pdf_splitter.py) | Claude | **완료** | 2026-02-23 | split_pdf_to_images, extract_text_per_page |
+| T04 (페이지 이미지 저장) | Claude | **완료** | 2026-02-23 | 300 DPI PNG (split_pdf_to_images 내 포함) |
+| T05 (ground truth 추출) | Claude | **완료** | 2026-02-23 | .txt 저장 (extract_text_per_page 내 포함) |
+| T06 (정상 이미지 복사) | Claude | **완료** | 2026-02-23 | save_normal() - image_augmentor.py 내 포함 |
+| T07 (image_augmentor.py 오염) | Claude | **완료** | 2026-02-23 | add_noise() - Gaussian, S&P, 얼룩 |
+| T08 (오염 이미지 5단계) | Claude | **완료** | 2026-02-23 | generate_noisy_set() - 스케일 10/30/50/70/90 |
+| T09 (image_augmentor.py 왜곡) | Claude | **완료** | 2026-02-23 | add_distortion() - 회전, 원근, 모션블러 |
+| T10 (오염+변형 이미지 5단계) | Claude | **완료** | 2026-02-23 | generate_distorted_set() - 스케일 10/30/50/70/90 |
+| T11 (preprocessor.py) | Claude | **완료** | 2026-02-23 | preprocess() - 5단계 파이프라인 |
+| T12 (전처리 이미지 저장) | Claude | **완료** | 2026-02-23 | save_preprocessed() - {stem}_pre.png |
+| T13 (PaddleOCR 래퍼) | Claude | **완료** | 2026-02-23 | paddle_ocr() - use_gpu=False |
+| T14 (EasyOCR 래퍼) | Claude | **완료** | 2026-02-23 | easy_ocr() - gpu=False |
+| T15 (Tesseract 래퍼) | Claude | **완료** | 2026-02-23 | tesseract_ocr() - pytesseract |
+| T16 (DocTR 래퍼) | Claude | **완료** | 2026-02-23 | doctr_ocr() - CPU 모드 |
+| T17 (multi_ocr_runner.py) | Claude | **완료** | 2026-02-23 | measure_performance() - time+tracemalloc |
+| T18 (결과 JSON 저장) | Claude | **완료** | 2026-02-23 | save_ocr_result() - {lib}/{img_stem}.json |
+| T19 (v1.0 실행) | Claude | **완료** | 2026-02-24 | easy+doctr+tesseract × 8페이지 v1_normal |
+| T20 (v2.0 실행) | Claude | **완료** | 2026-02-24 | easy+doctr+tesseract × 32파일 noise30/50+distort30/50 |
+| T21 (v3.0 실행) | Claude | **완료** | 2026-02-24 | easy+doctr+tesseract × 32파일 noise70/90+distort70/90 |
+| T22 (input_validator.py) | Claude | **완료** | 2026-02-23 | validate_inputs(), save_report() |
+| T23 (input_validation.json) | Claude | **완료** | 2026-02-24 | 8/8 valid |
+| T24 (CER/WER 계산 모듈) | Claude | **완료** | 2026-02-23 | calc_cer(), calc_wer() - Levenshtein 내장 구현 |
+| T25 (신뢰도 이상치 탐지) | Claude | **완료** | 2026-02-23 | detect_anomaly() - confidence 기반 |
+| T26 (result_validation JSON) | Claude | **완료** | 2026-02-24 | result_validation_{easy,doctr,tesseract}.json |
+| T27 (단조성 확인) | Claude | **완료** | 2026-02-23 | monotonicity_check() - v1<v2<v3 |
+| T28 (t-test 검증) | Claude | **완료** | 2026-02-23 | ttest_libs() - scipy.stats.ttest_rel + Cohen's d |
+| T29 (임계 단계 탐지) | Claude | **완료** | 2026-02-23 | detect_threshold_stage() - CER>50% / 20%p 급증 |
+| T30 (comparative_validation.json) | Claude | **완료** | 2026-02-24 | 3종 단조성/t-test/임계탐지 포함 |
+| T36 (Tesseract OCR 실행) | Claude | **완료** | 2026-02-24 | Tesseract v5.4 kor+eng, 72 JSON 생성 |
+| T37 (PaddleOCR 실행 완료) | Claude | **완료** | 2026-02-25 | Python 3.13 venv (.venv_paddle), 144 JSON 생성 |
+| T38 (4종 검증 재실행) | Claude | **완료** | 2026-02-25 | result_validation_paddle.json (avg_CER=0.7659), comparative_validation.json 4종 갱신 |
+| T31 (교차 분석) | Claude | **완료** | 2026-02-23 | generate_comparison_report() - 라이브러리 x 조건 |
+| T32 (comparison_report) | Claude | **완료** | 2026-02-23 | CSV + JSON - report_generator.py |
+| T33 (버전별 리포트) | Claude | **완료** | 2026-02-23 | generate_version_reports() - v1/v2/v3 CSV |
+| T34 (CER 비교 차트) | Claude | **완료** | 2026-02-23 | plot_cer_comparison() - matplotlib Agg |
+| T35 (성능 저하 곡선 차트) | Claude | **완료** | 2026-02-23 | plot_degradation_curve() - 단계별 선 그래프 |
+| T39 (load_ocr_text y정렬) | Claude | **완료** | 2026-03-03 | run_validation_reports.py: bbox y좌표 정렬 + 개행 연결 방식으로 변경 |
+| T40 (calc_cer_line_aligned 적용) | Claude | **완료** | 2026-03-03 | run_validation_reports.py: calc_cer → calc_cer_line_aligned 교체, LIBS 4종 확장 |
 
 ---
 
 ## 문서 종료
 
-본 구현 계획은 EasyOCR 제품 라벨 인식 프로젝트의 전체 개발 로드맵을 제시합니다.
-프로젝트 진행 중 계획 변경 시 본 문서를 업데이트하고 문서 이력 관리 섹션에 기록합니다.
+본 계획서는 PRD v1.6을 기준으로 작성되었으며, PRD 요구사항 변경 시 함께 업데이트한다.
+구현 진행 중 발견되는 이슈는 doc/d0004_todo.md 디버깅 섹션에 기록한다.

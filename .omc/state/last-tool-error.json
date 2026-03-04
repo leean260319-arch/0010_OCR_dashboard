@@ -1,0 +1,7 @@
+{
+  "tool_name": "Read",
+  "tool_input_preview": "{\"file_path\":\"C:/Users/atoz/Desktop/lab/ocr_test/a2z_ocr/doc/d0004_todo.md\"}",
+  "error": "File content (85070 tokens) exceeds maximum allowed tokens (25000). Please use offset and limit parameters to read specific portions of the file, or use the GrepTool to search for specific content.",
+  "timestamp": "2026-02-27T05:14:43.253Z",
+  "retry_count": 1
+}

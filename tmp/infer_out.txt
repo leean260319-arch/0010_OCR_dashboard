@@ -1,0 +1,9 @@
+정보: 제공된 패턴에 해당되는 파일을 찾지 못했습니다.
+paddle version: 3.3.0
+json model: [WindowsPath('C:/Users/atoz/.paddlex/official_models/PP-OCRv5_server_det/inference.json')]
+param file: [WindowsPath('C:/Users/atoz/.paddlex/official_models/PP-OCRv5_server_det/inference.pdiparams')]
+PIR enabled
+Optimization level: 0
+create_predictor 호출 중...
+create_predictor 완료!
+input_names: ['x']
