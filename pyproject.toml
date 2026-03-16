@@ -3,7 +3,7 @@ name = "cv25"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 dependencies = [
     "daphne>=4.1.2",
     "ipykernel>=6.30.1",

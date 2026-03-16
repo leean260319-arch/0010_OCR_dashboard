@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "lastScanned": 1772523919188,
-  "projectRoot": "C:\\Users\\atoz\\Desktop\\lab\\ocr_test\\a2z_ocr",
+  "lastScanned": 1773619527701,
+  "projectRoot": "c:\\Users\\atoz\\Desktop\\lab\\ocr모델 4종 비교\\a2z_ocr",
   "techStack": {
     "languages": [
       {
@@ -40,6 +40,7 @@
     "isMonorepo": false,
     "workspaces": [],
     "mainDirectories": [
+      "pages",
       "src",
       "tests"
     ],
@@ -50,18 +51,11 @@
   },
   "customNotes": [],
   "directoryMap": {
-    "data": {
-      "path": "data",
-      "purpose": "Data files",
-      "fileCount": 0,
-      "lastAccessed": 1772523919170,
-      "keyFiles": []
-    },
     "doc": {
       "path": "doc",
       "purpose": null,
-      "fileCount": 39,
-      "lastAccessed": 1772523919171,
+      "fileCount": 41,
+      "lastAccessed": 1773619527674,
       "keyFiles": [
         "a0009_script.md",
         "code-review.md",
@@ -70,18 +64,22 @@
         "d0001_prd.md"
       ]
     },
-    "ocr_test_file": {
-      "path": "ocr_test_file",
-      "purpose": null,
-      "fileCount": 0,
-      "lastAccessed": 1772523919171,
-      "keyFiles": []
+    "pages": {
+      "path": "pages",
+      "purpose": "Page components",
+      "fileCount": 3,
+      "lastAccessed": 1773619527675,
+      "keyFiles": [
+        "1_ocr_test.py",
+        "2_batch_test.py",
+        "3_results.py"
+      ]
     },
     "src": {
       "path": "src",
       "purpose": "Source code",
       "fileCount": 11,
-      "lastAccessed": 1772523919172,
+      "lastAccessed": 1773619527675,
       "keyFiles": [
         "td3001_pdf_splitter.py",
         "td3002_image_augmentor.py",
@@ -94,7 +92,7 @@
       "path": "tests",
       "purpose": "Test files",
       "fileCount": 13,
-      "lastAccessed": 1772523919173,
+      "lastAccessed": 1773619527676,
       "keyFiles": [
         "conftest.py",
         "test_accuracy_evaluator.py",
@@ -107,7 +105,7 @@
       "path": "tmp",
       "purpose": null,
       "fileCount": 41,
-      "lastAccessed": 1772523919173,
+      "lastAccessed": 1773619527677,
       "keyFiles": [
         "add_version_cmd.py",
         "compare_cer_line.py",
@@ -120,7 +118,7 @@
       "path": "v",
       "purpose": null,
       "fileCount": 33,
-      "lastAccessed": 1772523919174,
+      "lastAccessed": 1773619527678,
       "keyFiles": [
         "oaisaddtodo.md",
         "oaisbatch.md",
@@ -132,75 +130,81 @@
   },
   "hotPaths": [
     {
-      "path": "doc\\d0003_test.md",
-      "accessCount": 10,
-      "lastAccessed": 1772524564366,
-      "type": "file"
-    },
-    {
-      "path": "tmp\\run_validation_reports.py",
-      "accessCount": 8,
-      "lastAccessed": 1772524128996,
-      "type": "file"
-    },
-    {
       "path": "",
-      "accessCount": 5,
-      "lastAccessed": 1772524983937,
+      "accessCount": 9,
+      "lastAccessed": 1773622902319,
       "type": "directory"
     },
     {
+      "path": "pages\\1_ocr_test.py",
+      "accessCount": 7,
+      "lastAccessed": 1773623093689,
+      "type": "file"
+    },
+    {
       "path": "doc\\d0001_prd.md",
-      "accessCount": 4,
-      "lastAccessed": 1772524033081,
+      "accessCount": 6,
+      "lastAccessed": 1773623064766,
       "type": "file"
     },
     {
-      "path": "doc\\d0002_plan.md",
-      "accessCount": 4,
-      "lastAccessed": 1772524095472,
+      "path": "v\\oaisstart.md",
+      "accessCount": 2,
+      "lastAccessed": 1773619920802,
       "type": "file"
     },
     {
-      "path": "doc\\td4002_bok_ocr_report.md",
-      "accessCount": 4,
-      "lastAccessed": 1772525676686,
+      "path": "v\\guide\\common_guide.md",
+      "accessCount": 2,
+      "lastAccessed": 1773619926798,
       "type": "file"
     },
     {
-      "path": "tests\\test_accuracy_evaluator.py",
-      "accessCount": 3,
-      "lastAccessed": 1772524499434,
+      "path": "v\\script\\oaisstart_run.py",
+      "accessCount": 2,
+      "lastAccessed": 1773619928014,
       "type": "file"
     },
     {
-      "path": "doc\\td3006_accuracy_evaluator.md",
+      "path": "src\\td3003_preprocessor.py",
+      "accessCount": 2,
+      "lastAccessed": 1773623047271,
+      "type": "file"
+    },
+    {
+      "path": "doc\\d0010_history.md",
       "accessCount": 1,
-      "lastAccessed": 1772524001120,
+      "lastAccessed": 1773619946428,
       "type": "file"
     },
     {
-      "path": "doc\\td3011_line_aligned_cer.md",
+      "path": "doc\\d0004_todo.md",
       "accessCount": 1,
-      "lastAccessed": 1772524079924,
-      "type": "file"
-    },
-    {
-      "path": "v\\oaisdev.md",
-      "accessCount": 1,
-      "lastAccessed": 1772524306631,
-      "type": "file"
-    },
-    {
-      "path": "doc\\td4001_ocr_performance_report.md",
-      "accessCount": 1,
-      "lastAccessed": 1772524994255,
+      "lastAccessed": 1773619952574,
       "type": "file"
     },
     {
       "path": "doc\\td4003_line_aligned_cer_report.md",
       "accessCount": 1,
-      "lastAccessed": 1772525064123,
+      "lastAccessed": 1773621926354,
+      "type": "file"
+    },
+    {
+      "path": "app.py",
+      "accessCount": 1,
+      "lastAccessed": 1773621947918,
+      "type": "file"
+    },
+    {
+      "path": "v\\oaisprd.md",
+      "accessCount": 1,
+      "lastAccessed": 1773622900306,
+      "type": "file"
+    },
+    {
+      "path": "src\\td3004_multi_ocr_runner.py",
+      "accessCount": 1,
+      "lastAccessed": 1773622910769,
       "type": "file"
     }
   ],

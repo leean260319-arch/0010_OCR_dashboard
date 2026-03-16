@@ -1,83 +1,109 @@
-# 시니어포탈 (Senior Portal)
+# OCR 모델 비교 테스트
 
-시니어 세대를 위한 통합 정보 서비스 플랫폼
+4종 OCR 라이브러리의 성능을 비교하는 Streamlit 웹 애플리케이션
+
+## 개요
+
+본 프로젝트는 **PaddleOCR**, **EasyOCR**, **Tesseract OCR**, **DocTR** 4종의 OCR 라이브러리를 대상으로 이미지 조건별 인식 정확도 및 처리 속도를 비교 테스트하기 위한 것입니다.
+
+## 주요 기능
+
+- **단일 이미지 OCR 테스트**: 이미지를 업로드하여 4종 OCR 라이브러리 비교
+- **배치 테스트**: 여러 이미지를 일괄 처리
+- **결과 분석**: 인식 정확도, 처리 속도 비교 차트 및 데이터 내보내기
 
 ## 프로젝트 구조
 
 ```
-0002_SApp/
-├── 01_algorithm/       # 알고리즘 서브프로젝트
-├── 02_1st_server/      # 1차 서버 (Streamlit 웹앱)
-│   ├── pages/          # Streamlit 페이지 (40+ 페이지)
-│   ├── login.py        # 로그인 시스템
-│   └── config.py       # 설정 파일
-├── db/                 # SQLite 데이터베이스
-│   └── silver.sqlite   # 메인 DB (17개 테이블)
-├── doc/                # 프로젝트 문서
-│   ├── d0001_prd.md    # 제품 요구사항 정의서
-│   ├── d0004_todo.md   # TODO 및 디버깅
-│   ├── d0005_lib.md    # 라이브러리 문서 (43개 모듈)
-│   ├── d0006_db.md     # DB 스키마 문서
-│   └── d0010_history.md # 변경 이력
-├── oais/               # 공통 유틸리티 모듈
-├── tests/              # 테스트 코드
-└── v/                  # 스킬 문서 (oais*.md)
+a2z_ocr/
+├── app.py                    # 메인 페이지
+├── pages/
+│   ├── 1_ocr_test.py        # OCR 테스트 페이지
+│   ├── 2_batch_test.py       # 배치 테스트 페이지
+│   └── 3_results.py         # 결과 분석 페이지
+├── src/                      # OCR 모듈
+│   ├── td3001_pdf_splitter.py
+│   ├── td3002_image_augmentor.py
+│   ├── td3003_preprocessor.py
+│   ├── td3004_multi_ocr_runner.py
+│   ├── td3005_input_validator.py
+│   ├── td3006_accuracy_evaluator.py
+│   ├── td3007_report_generator.py
+│   ├── td3008_pipeline.py
+│   ├── td3009_page_selector.py
+│   └── td3010_page_classifier.py
+├── doc/                      # 문서
+│   ├── d0001_prd.md         # 제품 요구사항 정의서
+│   ├── d0004_todo.md        # TODO 및 디버깅
+│   └── d0010_history.md     # 변경 이력
+├── tests/                    # 테스트 코드
+└── v/                        # 스킬 문서
 ```
 
 ## 기술 스택
 
-- **Frontend**: Streamlit
-- **Backend**: Python 3.11+
-- **Database**: SQLite
-- **Package Manager**: uv
+| 항목 | 기술 |
+|------|------|
+| 프레임워크 | Streamlit |
+| 언어 | Python 3.13+ |
+| 패키지 관리 | uv |
+| OCR 라이브러리 | PaddleOCR, EasyOCR, Tesseract, DocTR |
+| 이미지 처리 | OpenCV, Pillow, NumPy |
 
 ## 실행 방법
 
-```bash
-# 개발 서버 실행
-uv run streamlit run 02_1st_server/login.py
+### 1. 의존성 설치
 
-# 테스트 실행
-uv run pytest tests/ -v
+```bash
+uv sync
 ```
 
-## 최근 작업 내역
+### 2. Streamlit 서버 실행
 
-### 2026-01-05
-- **oaistest 스킬 정합성 개선**
-  - test_guide.md Part E 섹션 추가 (런타임 검증)
-  - oaistest.md 3건 정합성 수정 (Part D/E 에이전트, 모듈 수 43개)
-  - Part D refresh 제거 → run 시 자동 재스캔으로 변경
-- **todo137~143 아카이브 완료** (d20010 이동)
-  - 시니어콘텐츠카드 work 유형, 74페이지 탭, Django 환경 등 7건
+```bash
+# 기본 실행 (포트 8501)
+uv run streamlit run app.py
 
-### 2026-01-02
-- **oaisrun run 프로젝트 건강검진 완료**
-  - A003: 시스템관리.py bare except 수정
-  - A004: copy_test_accounts.py 하드코딩 경로 수정
-  - d0006_db.md 누락 컬럼 추가 (user_grade, mobile)
-  - pytest 59 tests passed
+# 또는 배치 파일 실행
+run_ocr_app.bat
+```
 
-- **프로젝트 전체 정리**
-  - 40개 이상 Streamlit 페이지 추가
-  - 스킬 문서 간소화 및 통합
-  - 서브프로젝트별 PRD 문서 추가
+### 3. 브라우저에서 확인
 
-## 다음 작업
+- 로컬: http://localhost:8501
+- 네트워크: http://192.168.1.254:8501
 
-- [ ] 70번대 앱 페이지 개발 계속 (d20011 앱개발계획 참조)
-- [ ] Part B E2E 테스트 구현 (Playwright)
-- [ ] 03_app_design Django 개발 시작
+## 라이브러리 비교
 
-## 문서 참조
+| 라이브러리 | 개발사/团体 | 특징 | 한글 지원 |
+|-----------|-----------|------|----------|
+| PaddleOCR |百度 AI | 경량 모델, DB 텍스트 감지 | 지원 |
+| EasyOCR | JaidedAI | CRAFT+CRNN, GPU 지원 | 지원 (kor) |
+| Tesseract | Google | 전통적 OCR, LSTM 기반 | 지원 |
+| DocTR | Mindee | TensorFlow/PyTorch 기반 | 제한적 |
+
+## 이미지 조건
+
+| 조건 | 설명 |
+|------|------|
+| Normal | 원본 PDF 페이지 이미지 |
+| Noisy | 노이즈 추가 (Gaussian, Salt&Pepper) |
+| Noisy+Distorted | 노이즈 + 기하학적 변형 (회전, 원근변환) |
+
+## 평가 지표
+
+- **CER** (Character Error Rate): 문자 단위 오류율
+- **WER** (Word Error Rate): 단어 단위 오류율
+- **처리 시간**: 페이지당 소요 시간
+- **메모리 사용량**: 피크 메모리 사용량
+
+## 문서
 
 | 문서 | 설명 |
 |------|------|
 | doc/d0001_prd.md | 제품 요구사항 정의서 |
-| doc/d0004_todo.md | TODO 및 디버깅 관리 |
-| doc/d0005_lib.md | oais 모듈 문서 |
-| doc/d0006_db.md | DB 스키마 문서 |
-| CLAUDE.md | Claude Code 설정 |
+| doc/d0004_todo.md | TODO 및 디버깅 |
+| doc/d0010_history.md | 변경 이력 |
 
 ---
 

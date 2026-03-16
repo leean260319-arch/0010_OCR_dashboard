@@ -59,6 +59,54 @@ def preprocess(img: np.ndarray) -> np.ndarray:
     return enhanced
 
 
+def _resize(img: np.ndarray) -> np.ndarray:
+    """장변 MAX_LONG_SIDE 기준 리사이징."""
+    if img.ndim == 3:
+        h, w = img.shape[:2]
+    else:
+        h, w = img.shape
+    long_side = max(h, w)
+    if long_side > MAX_LONG_SIDE:
+        scale = MAX_LONG_SIDE / long_side
+        img = cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+    return img
+
+
+def preprocess_method(img: np.ndarray, method: str = "standard") -> np.ndarray:
+    """전처리 방법 선택 실행.
+
+    Args:
+        img: BGR 또는 그레이스케일 이미지
+        method: "none" | "standard" | "grayscale" | "clahe" | "otsu"
+            - none:      원본 그대로 (리사이징만)
+            - standard:  현재 표준 파이프라인 (Gray+Blur+AdaptiveThresh+CLAHE)
+            - grayscale: 그레이스케일만
+            - clahe:     그레이스케일 + CLAHE (이진화 없음)
+            - otsu:      그레이스케일 + Otsu 이진화
+
+    Returns:
+        전처리된 이미지 (none은 BGR 3채널, 나머지는 그레이스케일)
+    """
+    if method == "none":
+        return _resize(img)
+
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img.copy()
+
+    if method == "grayscale":
+        return _resize(gray)
+
+    if method == "clahe":
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        return _resize(clahe.apply(gray))
+
+    if method == "otsu":
+        _, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        return _resize(binary)
+
+    # standard (기본값)
+    return preprocess(img)
+
+
 def save_preprocessed(
     img: np.ndarray,
     stem: str,

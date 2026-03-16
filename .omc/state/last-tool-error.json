@@ -1,7 +1,7 @@
 {
-  "tool_name": "Read",
-  "tool_input_preview": "{\"file_path\":\"C:/Users/atoz/Desktop/lab/ocr_test/a2z_ocr/doc/d0004_todo.md\"}",
-  "error": "File content (85070 tokens) exceeds maximum allowed tokens (25000). Please use offset and limit parameters to read specific portions of the file, or use the GrepTool to search for specific content.",
-  "timestamp": "2026-02-27T05:14:43.253Z",
+  "tool_name": "Bash",
+  "tool_input_preview": "{\"command\":\"cd \\\"C:\\\\Users\\\\atoz\\\\Desktop\\\\lab\\\\ocr모델 4종 비교\\\\a2z_ocr\\\" && uv run python -m py_compile src/td3003_preprocessor.py && echo \\\"td3003_preprocessor.py OK\\\" && uv run python -m py_compile pa...",
+  "error": "Exit code 2\nwarning: Failed to uninstall package at .venv\\Lib\\site-packages\\numpy-2.4.3.dist-info due to missing `RECORD` file. Installation may result in an incomplete environment.\nerror: failed to remove file `C:\\Users\\atoz\\Desktop\\lab\\ocr모델 4종 비교\\a2z_ocr\\.venv\\Lib\\site-packages\\cv2/cv2.pyd`: 액세스가 거부되었습니다. (os error 5)\n\nwarning: Failed to uninstall package at .venv\\Lib\\site-packages\\numpy-2.4.3.dist-info due to missing `RECORD` file. Installation may result in an incomplete environment.\nerror:...",
+  "timestamp": "2026-03-16T01:04:59.328Z",
   "retry_count": 1
 }
